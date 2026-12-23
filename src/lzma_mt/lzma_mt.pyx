@@ -92,6 +92,13 @@ cdef inline void _setup_allocator(lzma.lzma_allocator *alloc) noexcept nogil:
 # Helper functions
 # =============================================================================
 
+cdef inline object _byte_buffer(object data):
+    """Expose contiguous buffers as unsigned bytes without copying."""
+    if isinstance(data, (bytes, bytearray)):
+        return data
+    return memoryview(data).cast("B")
+
+
 cdef inline void _init_stream(lzma.lzma_stream *strm) noexcept nogil:
     """Zero-initialize an lzma_stream."""
     memset(strm, 0, sizeof(lzma.lzma_stream))
@@ -425,7 +432,7 @@ def compress(data, format=FORMAT_XZ, check=-1, preset=None, filters=None, *, thr
         lzma.lzma_mt mt_options
         lzma.lzma_ret ret
         _BlocksOutputBuffer buf = _BlocksOutputBuffer()
-        const unsigned char[::1] input_view = data  # zero-copy buffer view
+        const unsigned char[::1] input_view = _byte_buffer(data)
         size_t input_len = <size_t>input_view.shape[0]
         # Avoid UB: don't take address of empty buffer
         const uint8_t *input_data = &input_view[0] if input_len > 0 else NULL
@@ -634,7 +641,7 @@ cdef class LZMACompressor:
 
         cdef:
             _BlocksOutputBuffer buf
-            const unsigned char[::1] input_view
+            const unsigned char[::1] input_view = _byte_buffer(data)
             const uint8_t *input_data
             size_t input_len
             lzma.lzma_ret ret
@@ -651,10 +658,9 @@ cdef class LZMACompressor:
                 raise ValueError("Compressor has been flushed")
 
             # Fast path for empty input
-            if len(data) == 0:
+            if input_view.shape[0] == 0:
                 return b""
 
-            input_view = data  # zero-copy buffer view
             input_data = &input_view[0]
             input_len = <size_t>input_view.shape[0]
 

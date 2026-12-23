@@ -10,6 +10,7 @@ Includes:
 - Various input types (bytes, bytearray, memoryview)
 """
 
+import array
 import lzma
 import pytest
 from hypothesis import given, settings, strategies as st
@@ -143,6 +144,29 @@ class TestThreading:
 # =============================================================================
 
 class TestInputTypes:
+    @pytest.mark.parametrize("data", [
+        array.array("I", [1, 2]),
+        memoryview(b"abcd").cast("B", (2, 2)),
+    ])
+    @pytest.mark.parametrize("streaming", [False, True])
+    def test_contiguous_buffers(self, data, streaming):
+        if streaming:
+            encoder = lzma_mt.LZMACompressor(preset=0)
+            encoded = encoder.compress(data) + encoder.flush()
+        else:
+            encoded = lzma_mt.compress(data, preset=0)
+        assert lzma.decompress(encoded) == memoryview(data).tobytes()
+
+    def test_compress_rejects_none(self):
+        with pytest.raises(TypeError):
+            lzma_mt.compress(None, preset=0)
+
+    @pytest.mark.parametrize("data", [[], ""])
+    def test_streaming_rejects_empty_non_buffers(self, data):
+        encoder = lzma_mt.LZMACompressor(preset=0)
+        with pytest.raises(TypeError):
+            encoder.compress(data)
+
     def test_bytes_input(self):
         """Test with bytes input."""
         data = b"Hello, World!"
@@ -178,7 +202,6 @@ class TestInputTypes:
 
     def test_non_contiguous_rejected(self):
         """Non-contiguous memoryview should be rejected."""
-        import array
         arr = array.array('B', b"Hello, World!")
         # Create strided view (every other byte)
         mv = memoryview(arr)[::2]
