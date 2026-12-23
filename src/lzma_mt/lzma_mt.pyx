@@ -967,6 +967,10 @@ cdef class LZMADecompressor:
         with nogil:
             lzma.PyThread_acquire_lock(self.lock, lzma.WAIT_LOCK)
         try:
+            # Another call may have selected the stdlib decoder while we
+            # were acquiring the input buffer or waiting for the lock.
+            if self._fallback is not None:
+                return self._fallback.decompress(data, max_length)
             if self._eof:
                 raise ValueError("Decompressor has reached end of stream")
             if self._errored:

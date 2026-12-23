@@ -2,6 +2,7 @@
 
 import io
 import lzma
+import sys
 
 import pytest
 
@@ -58,3 +59,21 @@ def test_override_respects_thread_choice(monkeypatch, threads):
     decoder = lzma_mt.LZMADecompressor(threads=threads)
     assert decoder.decompress(encoded) == b"legacy"
     assert len(calls) == (1 if threads == 2 else 0)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="Python buffer protocol hook")
+def test_fallback_selected_while_acquiring_input(monkeypatch):
+    monkeypatch.setenv(OVERRIDE, "1")
+    encoded = lzma.compress(b"legacy", format=lzma.FORMAT_ALONE, preset=0)
+    decoder = lzma_mt.LZMADecompressor(threads=2)
+
+    class Remainder:
+        def __buffer__(self, flags):
+            # Simulate another call selecting the fallback before the outer
+            # call acquires the lock. No threads or timing assumptions needed.
+            assert decoder.decompress(encoded[:1]) == b""
+            return memoryview(encoded)[1:]
+
+    assert decoder.decompress(Remainder(), max_length=0) == b""
+    assert decoder.decompress(b"") == b"legacy"
+    assert decoder.eof
