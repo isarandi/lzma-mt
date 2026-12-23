@@ -12,6 +12,9 @@ permissions:
 jobs:
   build_wheels:
     name: Build wheels on ${{ matrix.os }}
+    env:
+      XZ_VERSION: "5.8.5"
+      XZ_SHA256: 7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -22,39 +25,63 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Fetch and verify the XZ source archive
+        shell: bash
+        run: |
+          curl -fLsS --retry 3 -o xz.tar.gz "https://github.com/tukaani-project/xz/releases/download/v$XZ_VERSION/xz-$XZ_VERSION.tar.gz"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            echo "$XZ_SHA256  xz.tar.gz" | shasum -a 256 -c -
+          else
+            echo "$XZ_SHA256  xz.tar.gz" | sha256sum -c -
+          fi
+
+      - name: Build static liblzma on macOS and Windows
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          (cd "$RUNNER_TEMP" && tar -xzf -) < xz.tar.gz
+          cd "$RUNNER_TEMP"
+          build_xz() {
+            local prefix=$1
+            shift
+            cmake -S "xz-$XZ_VERSION" -B "$prefix/build" "$@" \
+              -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
+              -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF \
+              -DXZ_NLS=OFF -DXZ_DOC=OFF -DXZ_TOOL_XZ=OFF -DXZ_TOOL_XZDEC=OFF \
+              -DXZ_TOOL_LZMADEC=OFF -DXZ_TOOL_LZMAINFO=OFF
+            cmake --build "$prefix/build" --config Release --target install --parallel 2
+          }
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            build_xz C:/lzma-mt-xz -A x64
+          else
+            build_xz /tmp/lzma-mt-x86 -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
+            build_xz /tmp/lzma-mt-arm -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+            mkdir -p /tmp/lzma-mt-xz/lib
+            cp -R /tmp/lzma-mt-arm/include /tmp/lzma-mt-xz/
+            lipo -create /tmp/lzma-mt-{x86,arm}/lib/liblzma.a -output /tmp/lzma-mt-xz/lib/liblzma.a
+          fi
+
       - name: Build wheels
         uses: pypa/cibuildwheel@v4.3.5
         env:
           CIBW_BUILD: cp39-* cp310-* cp311-* cp312-* cp313-* cp314-* cp315-*
-          # Build xz from source on Linux (manylinux has old xz without MT decoder API)
+          # Build inside each Linux container for its target libc.
           CIBW_BEFORE_ALL_LINUX: |
-            XZ_VERSION=5.8.1
-            curl -L https://github.com/tukaani-project/xz/releases/download/v${XZ_VERSION}/xz-${XZ_VERSION}.tar.gz | tar xz
-            cd xz-${XZ_VERSION}
+            set -e
+            mkdir -p /tmp/xz-src
+            tar -xzf "{project}/xz.tar.gz" --strip-components=1 -C /tmp/xz-src
+            cd /tmp/xz-src
             ./configure --disable-shared --enable-static --disable-xz --disable-xzdec \
               --disable-lzmadec --disable-lzmainfo --disable-scripts --disable-doc \
-              --prefix=/usr/local CFLAGS="-fPIC -O2"
-            make -j$(nproc)
+              --prefix=/tmp/lzma-mt-xz CFLAGS="-fPIC -O2"
+            make -j2
             make install
-          # Build xz from source as static lib, install to /usr/local (default search path)
-          # cibuildwheel sets MACOSX_DEPLOYMENT_TARGET before before-all
-          CIBW_BEFORE_ALL_MACOS: |
-            XZ_VERSION=5.8.1
-            curl -L https://github.com/tukaani-project/xz/releases/download/v${XZ_VERSION}/xz-${XZ_VERSION}.tar.gz | tar xz
-            cd xz-${XZ_VERSION}
-            ./configure --disable-shared --enable-static --disable-xz --disable-xzdec \
-              --disable-lzmadec --disable-lzmainfo --disable-scripts --disable-doc \
-              --prefix=/usr/local \
-              CFLAGS="-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-10.13} -O2" \
-              LDFLAGS="-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-10.13}"
-            make -j$(sysctl -n hw.ncpu)
-            sudo make install
-          CIBW_REPAIR_WHEEL_COMMAND_MACOS: ""
-          # Windows: use dynamic linking and bundle DLL with delvewheel
-          CIBW_BEFORE_ALL_WINDOWS: vcpkg install liblzma:x64-windows
-          CIBW_ENVIRONMENT_WINDOWS: 'INCLUDE="C:/vcpkg/installed/x64-windows/include" LIB="C:/vcpkg/installed/x64-windows/lib"'
-          CIBW_BEFORE_BUILD_WINDOWS: pip install delvewheel
-          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: 'delvewheel repair -w {dest_dir} {wheel} --add-path C:/vcpkg/installed/x64-windows/bin'
+          CIBW_ENVIRONMENT_LINUX: LZMA_MT_STATIC_PREFIX=/tmp/lzma-mt-xz
+          CIBW_ENVIRONMENT_MACOS: LZMA_MT_STATIC_PREFIX=/tmp/lzma-mt-xz
+          CIBW_ENVIRONMENT_WINDOWS: LZMA_MT_STATIC_PREFIX=C:/lzma-mt-xz
+          CIBW_TEST_COMMAND: >-
+            python -c "import lzma_mt as m; assert m.get_xz_version() == '${{ env.XZ_VERSION }}', m.get_xz_version()"
+            && python -m pytest {project}/tests -v
           CIBW_ARCHS_LINUX: x86_64
           CIBW_ARCHS_MACOS: x86_64 arm64
           CIBW_ARCHS_WINDOWS: AMD64

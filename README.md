@@ -109,14 +109,17 @@ the multi-threaded decoder. For these versions, the library defaults to
 single-threaded decoding even when multiple threads are requested.
 Compression is unaffected. The default `threads=1` always stays single-threaded.
 
-The official wheels bundle xz-utils 5.8.1.
+The wheel build pins liblzma from XZ Utils 5.8.5. Local builds normally
+link against the system library. Use 5.8.5 or newer, or a distribution
+build with the [LZMA2 encoder fix](https://github.com/tukaani-project/xz/security/advisories/GHSA-vhhh-g38j-pr8q)
+backported. The decoder override below has no effect on this encoder issue.
 
 Check whether the library allows multi-threaded decoding on your system.
 
 ```python
 import lzma_mt
 
-print(lzma_mt.get_xz_version())      # e.g., "5.8.1"
+print(lzma_mt.get_xz_version())      # e.g., "5.8.5"
 print(lzma_mt.is_mt_decoder_safe())  # Includes the backport override below
 ```
 
