@@ -100,6 +100,13 @@ The `threads` parameter controls parallelism:
 
 Multi-threading is only used for XZ format (`FORMAT_XZ`). Other formats fall back to the single-threaded stdlib implementation; with `FORMAT_AUTO`, the container format is detected from the data, so legacy `.lzma` files work too.
 
+### Concatenated XZ streams
+
+`decompress()` and `open()` read consecutive XZ streams, including streams
+separated or followed by padding in multiples of four zero bytes.
+`LZMADecompressor` stops after one stream and preserves every following
+byte in `unused_data`, including any padding.
+
 ## Security
 
 ### CVE-2025-31115

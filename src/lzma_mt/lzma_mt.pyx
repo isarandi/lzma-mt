@@ -39,6 +39,20 @@ DEF INITIAL_BUFFER_SIZE = 65536  # 64 KB
 _XZ_MAGIC = b"\xfd7zXZ\x00"
 
 
+def _skip_xz_padding(data, read_more=None):
+    """Skip complete groups of four null bytes after an XZ stream."""
+    pending = 0
+    while True:
+        tail = data.lstrip(b"\x00")
+        pending = (pending + len(data) - len(tail)) % 4
+        if tail or not data or read_more is None:
+            break
+        data = read_more()
+    # Leave partial groups to the decoder. A legacy stream in FORMAT_AUTO
+    # can itself start with null bytes.
+    return bytes(pending) + tail if pending else tail
+
+
 # =============================================================================
 # CVE-2025-31115 Version Check
 # =============================================================================
@@ -542,6 +556,8 @@ def decompress(data, format=FORMAT_AUTO, memlimit=None, filters=None, *, threads
                 "Compressed data ended before the end-of-stream marker was reached")
 
         data = decompressor.unused_data
+        if data and decompressor._is_xz:
+            data = _skip_xz_padding(data)
         if not data:
             break
 
@@ -761,6 +777,7 @@ cdef class LZMADecompressor:
         bint initialized
         bint _eof
         bint _needs_input
+        readonly bint _is_xz
         bint _errored  # Track if decompression has encountered an error
         int _check     # Integrity check type, CHECK_UNKNOWN until known
         bytes _unused_data
@@ -1031,6 +1048,11 @@ cdef class LZMADecompressor:
                 input_data = <const uint8_t *>PyBytes_AS_STRING(combined_input) + start
             else:
                 input_data = <const uint8_t *>PyByteArray_AS_STRING(combined_input) + start
+
+            # Of the containers accepted by the auto decoder, only XZ can
+            # start with 0xFD. Consult this flag only after successful EOF.
+            if input_len and self.strm.total_in == 0:
+                self._is_xz = input_data[0] == 0xFD
 
             buf = _BlocksOutputBuffer()
             avail_out = buf.init_and_grow(max_length, &next_out)

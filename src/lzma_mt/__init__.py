@@ -28,6 +28,7 @@ from lzma import (
 )
 
 from lzma_mt.lzma_mt import (
+    _skip_xz_padding,
     compress,
     decompress,
     LZMACompressor,
@@ -108,6 +109,8 @@ class DecompressReader(io.RawIOBase):
             if self._decompressor.eof:
                 rawblock = (self._decompressor.unused_data or
                             self._fp.read(BUFFER_SIZE))
+                if rawblock and self._decompressor._is_xz:
+                    rawblock = _skip_xz_padding(rawblock, lambda: self._fp.read(BUFFER_SIZE))
                 if not rawblock:
                     break
                 self._decompressor = self._decomp_factory(**self._decomp_args)
