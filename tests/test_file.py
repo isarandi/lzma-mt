@@ -27,6 +27,21 @@ class TestRoundtrip:
             assert f.write(b"hello") == 5
         assert lzma.decompress(target.getvalue()) == b"hello"
 
+    @pytest.mark.parametrize("payload", [b"", b"hello"])
+    def test_writer_returning_none(self, payload):
+        class Sink:
+            def __init__(self):
+                self.data = bytearray()
+
+            def write(self, data):
+                self.data.extend(data)
+
+        sink = Sink()
+        with lzma_mt.open(sink, "wb", preset=0) as f:
+            if payload:
+                assert f.write(payload) == len(payload)
+        assert lzma.decompress(sink.data) == payload
+
     def test_stalled_write_on_close(self):
         class StalledWriter:
             def write(self, data):

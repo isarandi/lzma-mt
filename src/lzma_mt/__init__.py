@@ -195,6 +195,9 @@ class LZMAFile(BaseStream):
 
     This is identical to stdlib lzma.LZMAFile but with an additional
     'threads' parameter for multi-threaded compression/decompression.
+
+    Use a blocking output stream. As in the standard library, a write()
+    result of None is treated as acceptance of the entire chunk.
     """
 
     def __init__(self, filename=None, mode="r", *,
@@ -300,9 +303,10 @@ class LZMAFile(BaseStream):
         """Drain compressed output even when the underlying file writes short."""
         while data:
             written = self._fp.write(data)
-            if written == len(data):
+            # Some file-like objects consume the data without returning a count.
+            if written is None or written == len(data):
                 return
-            if written is None or written == 0:
+            if written == 0:
                 raise BlockingIOError("Underlying file accepted no compressed data")
             if written < 0 or written > len(data):
                 raise OSError("Invalid write count from underlying file")
