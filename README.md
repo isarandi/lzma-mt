@@ -50,7 +50,8 @@ compressed = lzma_mt.compress(data, threads=0)
 
 ### Drop-in replacement for lzma
 
-The API matches Python's `lzma` module exactly, with an additional `threads` parameter:
+The API follows Python's `lzma` module and adds `threads` for parallelism
+and `strict` for checking trailing data.
 
 ```python
 import lzma_mt
@@ -106,6 +107,21 @@ Multi-threading is only used for XZ format (`FORMAT_XZ`). Other formats fall bac
 separated or followed by padding in multiples of four zero bytes.
 `LZMADecompressor` stops after one stream and preserves every following
 byte in `unused_data`, including any padding.
+
+Once the next XZ magic bytes are recognized, corruption or a decoder memory
+limit error raises `LZMAError` even if earlier streams were valid. Python's
+`lzma.decompress()` can return just the earlier output in this case.
+
+By default, unrecognized trailing junk can still be ignored. Pass
+`strict=True` to `decompress()`, `open()` or `LZMAFile` to reject it. For
+files, read through EOF to check the entire input. Closing a partially read
+file does not validate the remaining data.
+
+```python
+data = lzma_mt.decompress(encoded, threads=2, strict=True)
+with lzma_mt.open("archive.xz", "rb", strict=True) as f:
+    data = f.read()
+```
 
 ## Security
 
@@ -200,8 +216,8 @@ print(f"Auto threads: {time.time() - t0:.2f}s")
 ### Functions
 
 - `compress(data, format=FORMAT_XZ, check=-1, preset=None, filters=None, *, threads=1)` - Compress data
-- `decompress(data, format=FORMAT_AUTO, memlimit=None, filters=None, *, threads=1)` - Decompress data
-- `open(filename, mode="rb", *, format=None, check=-1, preset=None, filters=None, encoding=None, errors=None, newline=None, threads=1)` - Open an LZMA file
+- `decompress(data, format=FORMAT_AUTO, memlimit=None, filters=None, *, threads=1, strict=False)` - Decompress data
+- `open(filename, mode="rb", *, format=None, check=-1, preset=None, filters=None, encoding=None, errors=None, newline=None, threads=1, strict=False)` - Open an LZMA file
 - `is_check_supported(check)` - Check if integrity check type is supported
 - `get_xz_version()` - Return xz-utils version string
 - `is_mt_decoder_safe()` - Check whether the version or explicit backport override allows MT decoding
@@ -210,7 +226,7 @@ print(f"Auto threads: {time.time() - t0:.2f}s")
 
 - `LZMACompressor(format=FORMAT_XZ, check=-1, preset=None, filters=None, *, threads=1)` - Streaming compressor
 - `LZMADecompressor(format=FORMAT_AUTO, memlimit=None, filters=None, *, threads=1)` - Streaming decompressor
-- `LZMAFile(filename, mode="r", *, format=None, check=-1, preset=None, filters=None, threads=1)` - File object for LZMA files
+- `LZMAFile(filename, mode="r", *, format=None, check=-1, preset=None, filters=None, threads=1, strict=False)` - File object for LZMA files
 - `LZMAError` - Exception for LZMA errors
 
 ## License

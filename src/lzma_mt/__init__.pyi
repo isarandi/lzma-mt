@@ -118,7 +118,8 @@ class LZMAFile(IO[bytes]):
         check: int = ...,
         preset: int | None = ...,
         filters: _FilterChain | None = ...,
-        threads: int = ...
+        threads: int = ...,
+        strict: bool = ...
     ) -> None: ...
     def close(self) -> None: ...
     @property
@@ -168,7 +169,8 @@ def decompress(
     memlimit: int | None = ...,
     filters: _FilterChain | None = ...,
     *,
-    threads: int = ...
+    threads: int = ...,
+    strict: bool = ...
 ) -> bytes:
     """Decompress data and return it as a bytes object.
 
@@ -190,7 +192,8 @@ def open(
     encoding: str | None = ...,
     errors: str | None = ...,
     newline: str | None = ...,
-    threads: int = ...
+    threads: int = ...,
+    strict: bool = ...
 ) -> LZMAFile | IO[str]:
     """Open an LZMA-compressed file in binary or text mode.
 

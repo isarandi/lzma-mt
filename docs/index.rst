@@ -8,7 +8,7 @@ A drop-in replacement for Python's :mod:`lzma` module with multi-threading suppo
 Features
 --------
 
-- Full API compatibility with Python's :mod:`lzma` module
+- An API based on Python's :mod:`lzma` module
 - Multi-threaded compression and decompression
 - Zero-copy buffer handling for performance
 - GIL-free operation during compression/decompression
@@ -70,6 +70,16 @@ File operations
     # Read compressed file
     with lzma_mt.open("data.xz", "rb", threads=4) as f:
         data = f.read()
+
+Concatenated streams
+--------------------
+
+One-shot and file readers support XZ stream padding. They raise
+``LZMAError`` for errors in a recognized later XZ member, including a
+decoder memory limit failure. Pass ``strict=True`` to ``decompress()``,
+``open()`` or ``LZMAFile`` to also reject unrecognized trailing data.
+Read files through EOF to validate every member. The incremental
+``LZMADecompressor`` always stops after one stream.
 
 Security Note
 -------------

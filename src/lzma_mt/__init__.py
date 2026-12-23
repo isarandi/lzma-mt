@@ -28,6 +28,7 @@ from lzma import (
 )
 
 from lzma_mt.lzma_mt import (
+    _XZ_MAGIC,
     _skip_xz_padding,
     compress,
     decompress,
@@ -117,6 +118,8 @@ class DecompressReader(io.RawIOBase):
                 try:
                     data = self._decompressor.decompress(rawblock, size)
                 except self._trailing_error:
+                    if rawblock.startswith(_XZ_MAGIC):
+                        raise
                     break
             else:
                 if self._decompressor.needs_input:
@@ -195,15 +198,16 @@ class LZMAFile(BaseStream):
     Note that LZMAFile provides a *binary* file interface - data read
     is returned as bytes, and data to be written must be given as bytes.
 
-    This is identical to stdlib lzma.LZMAFile but with an additional
-    'threads' parameter for multi-threaded compression/decompression.
+    The threads parameter controls parallelism. Set strict=True when
+    reading to reject unrecognized data after the final stream.
 
     Use a blocking output stream. As in the standard library, a write()
     result of None is treated as acceptance of the entire chunk.
     """
 
     def __init__(self, filename=None, mode="r", *,
-                 format=None, check=-1, preset=None, filters=None, threads=1):
+                 format=None, check=-1, preset=None, filters=None, threads=1,
+                 strict=False):
         """Open an LZMA-compressed file in binary mode.
 
         filename can be either an actual file name (given as a str,
@@ -265,6 +269,8 @@ class LZMAFile(BaseStream):
                 format = FORMAT_AUTO
             mode_code = _MODE_READ
         elif mode in ("w", "wb", "a", "ab", "x", "xb"):
+            if strict:
+                raise ValueError("strict is only supported when reading")
             if format is None:
                 format = FORMAT_XZ
             mode_code = _MODE_WRITE
@@ -295,7 +301,7 @@ class LZMAFile(BaseStream):
             self._buffer = None
             try:
                 raw = DecompressReader(self._fp, _make_decompressor,
-                                       trailing_error=LZMAError)
+                                       trailing_error=() if strict else LZMAError)
                 self._buffer = io.BufferedReader(raw)
             except BaseException:
                 self.close()
@@ -461,7 +467,7 @@ class LZMAFile(BaseStream):
 
 def open(filename, mode="rb", *,
          format=None, check=-1, preset=None, filters=None,
-         encoding=None, errors=None, newline=None, threads=1):
+         encoding=None, errors=None, newline=None, threads=1, strict=False):
     """Open an LZMA-compressed file in binary or text mode.
 
     filename can be either an actual file name (given as a str, bytes,
@@ -485,7 +491,8 @@ def open(filename, mode="rb", *,
     handling behavior, and line ending(s).
 
     threads specifies the number of threads to use (default 1).
-    Use 0 for auto-detect based on CPU count.
+    Use 0 for auto-detect based on CPU count. Set strict=True to reject
+    unrecognized trailing data when reading through the end of the file.
     """
     if "t" in mode:
         if "b" in mode:
@@ -500,7 +507,7 @@ def open(filename, mode="rb", *,
 
     lz_mode = mode.replace("t", "")
     binary_file = LZMAFile(filename, lz_mode, format=format, check=check,
-                           preset=preset, filters=filters, threads=threads)
+                           preset=preset, filters=filters, threads=threads, strict=strict)
 
     if "t" in mode:
         if hasattr(io, "text_encoding"):  # Added in Python 3.10

@@ -508,12 +508,12 @@ def compress(data, format=FORMAT_XZ, check=-1, preset=None, filters=None, *, thr
         buf.on_error()
 
 
-def decompress(data, format=FORMAT_AUTO, memlimit=None, filters=None, *, threads=1):
+def decompress(data, format=FORMAT_AUTO, memlimit=None, filters=None, *, threads=1,
+               strict=False):
     """
     Decompress LZMA/XZ data.
 
-    Matches the stdlib lzma.decompress() API exactly, with an additional
-    'threads' parameter for multi-threaded decompression.
+    Read concatenated streams, propagating errors in recognized XZ members.
 
     Args:
         data: Compressed bytes-like object.
@@ -521,6 +521,7 @@ def decompress(data, format=FORMAT_AUTO, memlimit=None, filters=None, *, threads
                Default is FORMAT_AUTO which auto-detects.
         memlimit: Memory limit in bytes. None means no limit (default).
         filters: Custom filter chain for FORMAT_RAW (list of dicts).
+        strict: Reject unrecognized trailing data after a complete stream.
         threads: Number of threads (default 1). Use 0 for auto-detect.
                 Multi-threading applies to XZ data only, and falls back to
                 the single-threaded decoder on xz-utils versions affected
@@ -531,23 +532,22 @@ def decompress(data, format=FORMAT_AUTO, memlimit=None, filters=None, *, threads
     """
     threads = _parse_threads(threads)
     format = index(format)
-    # The stdlib handles formats that liblzma's XZ/auto decoders don't
-    # cover, as well as custom filter chains
-    if format == FORMAT_RAW or format == FORMAT_ALONE or filters is not None:
+    # In strict mode use our loop even for the stdlib-backed decoders:
+    # the stdlib one-shot function suppresses errors after the first member.
+    if not strict and (format == FORMAT_RAW or format == FORMAT_ALONE or filters is not None):
         return _lzma.decompress(data, format=format, memlimit=memlimit, filters=filters)
 
-    # Handle concatenated streams like the stdlib: decompress each stream
-    # separately and ignore trailing junk after a complete stream
     results = []
     while True:
-        decompressor = LZMADecompressor(format=format, memlimit=memlimit, threads=threads)
+        decompressor = LZMADecompressor(format=format, memlimit=memlimit, filters=filters,
+                                        threads=threads)
         try:
             result = decompressor.decompress(data)
         except LZMAError:
-            if results:
-                break  # Leftover data is not a valid LZMA/XZ stream; ignore it
-            else:
-                raise  # Error on the first stream
+            # Never mistake a corrupt or over-budget XZ member for junk.
+            if not results or strict or data.startswith(_XZ_MAGIC):
+                raise
+            break
 
         results.append(result)
 
