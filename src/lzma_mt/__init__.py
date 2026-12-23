@@ -287,9 +287,14 @@ class LZMAFile(BaseStream):
             def _make_decompressor():
                 return LZMADecompressor(format=format, filters=filters,
                                         threads=threads)
-            raw = DecompressReader(self._fp, _make_decompressor,
-                trailing_error=LZMAError)
-            self._buffer = io.BufferedReader(raw)
+            self._buffer = None
+            try:
+                raw = DecompressReader(self._fp, _make_decompressor,
+                                       trailing_error=LZMAError)
+                self._buffer = io.BufferedReader(raw)
+            except BaseException:
+                self.close()
+                raise
 
     def close(self):
         """Flush and close the file.
@@ -300,7 +305,7 @@ class LZMAFile(BaseStream):
         if self._mode == _MODE_CLOSED:
             return
         try:
-            if self._mode == _MODE_READ:
+            if self._mode == _MODE_READ and self._buffer is not None:
                 self._buffer.close()
                 self._buffer = None
             elif self._mode == _MODE_WRITE:

@@ -72,6 +72,18 @@ class TestRoundtrip:
 
 
 class TestModes:
+    def test_failed_open_cleans_up_reader(self, monkeypatch):
+        # Keep the partially constructed object alive to check cleanup directly.
+        source = io.BytesIO()
+        reader = lzma_mt.LZMAFile.__new__(lzma_mt.LZMAFile)
+        with monkeypatch.context() as patch:
+            patch.setattr("builtins.open", lambda *args: source)
+            with pytest.raises(ValueError):
+                reader.__init__("file.xz", "rb", format=lzma.FORMAT_RAW)
+        assert source.closed
+        assert reader.closed
+        reader.close()  # Safe to call again after the failed open.
+
     def test_append_creates_multistream(self, tmp_path):
         path = tmp_path / "file.xz"
         with lzma_mt.LZMAFile(path, "w") as f:
