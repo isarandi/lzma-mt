@@ -296,6 +296,18 @@ class LZMAFile(BaseStream):
                 self.close()
                 raise
 
+    def _write_all(self, data):
+        """Drain compressed output even when the underlying file writes short."""
+        while data:
+            written = self._fp.write(data)
+            if written == len(data):
+                return
+            if written is None or written == 0:
+                raise BlockingIOError("Underlying file accepted no compressed data")
+            if written < 0 or written > len(data):
+                raise OSError("Invalid write count from underlying file")
+            data = memoryview(data)[written:]
+
     def close(self):
         """Flush and close the file.
 
@@ -309,7 +321,7 @@ class LZMAFile(BaseStream):
                 self._buffer.close()
                 self._buffer = None
             elif self._mode == _MODE_WRITE:
-                self._fp.write(self._compressor.flush())
+                self._write_all(self._compressor.flush())
                 self._compressor = None
         finally:
             try:
@@ -401,7 +413,7 @@ class LZMAFile(BaseStream):
             length = data.nbytes
 
         compressed = self._compressor.compress(data)
-        self._fp.write(compressed)
+        self._write_all(compressed)
         self._pos += length
         return length
 

@@ -17,6 +17,26 @@ DATA = b"The rain in Spain stays mainly in the plain. " * 500
 
 
 class TestRoundtrip:
+    def test_short_writes(self):
+        class ShortWriter(io.BytesIO):
+            def write(self, data):
+                return super().write(data[:3])
+
+        target = ShortWriter()
+        with lzma_mt.open(target, "wb", preset=0) as f:
+            assert f.write(b"hello") == 5
+        assert lzma.decompress(target.getvalue()) == b"hello"
+
+    def test_stalled_write_on_close(self):
+        class StalledWriter:
+            def write(self, data):
+                return 0
+
+        f = lzma_mt.open(StalledWriter(), "wb", preset=0)
+        with pytest.raises(BlockingIOError):
+            f.close()
+        assert f.closed
+
     def test_str_path(self, tmp_path):
         path = str(tmp_path / "file.xz")
         with lzma_mt.LZMAFile(path, "w") as f:
