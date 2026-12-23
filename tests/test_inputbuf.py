@@ -5,6 +5,10 @@ buffer is reused, extended, or has data moved within it.
 """
 
 
+import sys
+
+import pytest
+
 import lzma_mt
 
 
@@ -21,6 +25,15 @@ class TestDecompressorInputBuffer:
 
     Adapted from CPython Lib/test/test_lzma.py::CompressorDecompressorTestCase
     """
+
+    @pytest.mark.parametrize("limit, error", [(None, TypeError), (sys.maxsize + 1, OverflowError)])
+    def test_invalid_length_preserves_buffer(self, limit, error):
+        decoder = lzma_mt.LZMADecompressor()
+        assert decoder.decompress(COMPRESSED_XZ, max_length=0) == b""
+        with pytest.raises(error):
+            decoder.decompress(b"", max_length=limit)
+        assert decoder.decompress(b"") == INPUT
+        assert decoder.eof
 
     def test_decompressor_inputbuf_1(self):
         """Test reusing input buffer after moving existing contents to beginning.

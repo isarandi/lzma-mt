@@ -936,7 +936,7 @@ cdef class LZMADecompressor:
             return self._fallback.check
         return self._check
 
-    def decompress(self, data, max_length=-1):
+    def decompress(self, data, Py_ssize_t max_length=-1):
         """
         Decompress data and return decompressed output.
 
@@ -1030,7 +1030,7 @@ cdef class LZMADecompressor:
             input_data = &input_view[0] if input_len > 0 else NULL
 
             buf = _BlocksOutputBuffer()
-            avail_out = buf.init_and_grow(<Py_ssize_t>max_length, &next_out)
+            avail_out = buf.init_and_grow(max_length, &next_out)
             self.strm.next_out = next_out
             self.strm.avail_out = <size_t>avail_out
             self.strm.next_in = input_data
