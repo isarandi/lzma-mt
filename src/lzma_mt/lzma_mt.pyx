@@ -745,8 +745,8 @@ cdef class LZMADecompressor:
     FORMAT_AUTO the container format is detected from the first input bytes
     and non-XZ data is handed to the stdlib decompressor instead.
 
-    WARNING: When processing untrusted input, always set memlimit to prevent
-    decompression bombs from exhausting memory.
+    For untrusted input, use memlimit for decoder working memory and
+    enforce a separate total output limit with max_length on each call.
 
     Note on thread safety: Methods are protected by internal locks and will not
     crash when called from multiple Python threads. However, decompression is

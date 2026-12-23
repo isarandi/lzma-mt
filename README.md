@@ -135,10 +135,12 @@ the variable unset if you are unsure.
 
 ### Memory limits
 
-When decompressing untrusted data, always set a memory limit:
+For untrusted input, set a decoder memory limit and bound the total output
+separately. Use streaming with `max_length` on each call and track the total
+number of bytes returned.
 
 ```python
-# Limit memory to 100 MB
+# Limit decoder working memory to 100 MiB
 lzma_mt.decompress(data, memlimit=100 * 1024 * 1024, threads=4)
 
 # Or with streaming
