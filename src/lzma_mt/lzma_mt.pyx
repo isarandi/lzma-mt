@@ -657,12 +657,11 @@ cdef class LZMACompressor:
             if self.flushed:
                 raise ValueError("Compressor has been flushed")
 
-            # Fast path for empty input
-            if input_view.shape[0] == 0:
-                return b""
-
-            input_data = &input_view[0]
+            # An initial empty call still emits the XZ stream header.
             input_len = <size_t>input_view.shape[0]
+            if input_len == 0 and self.strm.total_out:
+                return b""
+            input_data = &input_view[0] if input_len else NULL
 
             buf = _BlocksOutputBuffer()
             avail_out = buf.init_and_grow(-1, &next_out)
@@ -671,12 +670,14 @@ cdef class LZMACompressor:
             self.strm.next_in = input_data
             self.strm.avail_in = input_len
 
-            while self.strm.avail_in > 0:
+            while True:
                 with nogil:
                     ret = lzma.lzma_code(&self.strm, lzma.LZMA_RUN)
                 if ret != lzma.LZMA_OK:
                     buf.on_error()
                     _raise_lzma_error(ret)
+                if self.strm.avail_in == 0:
+                    break
                 if self.strm.avail_out == 0:
                     avail_out = buf.grow(0, &next_out)
                     self.strm.next_out = next_out

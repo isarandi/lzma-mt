@@ -214,6 +214,13 @@ class TestInputTypes:
 # =============================================================================
 
 class TestLZMACompressor:
+    def test_first_empty_chunk_emits_header(self):
+        ours = lzma_mt.LZMACompressor(preset=0)
+        reference = lzma.LZMACompressor(preset=0)
+        for data in (b"", b"", b"", b"hello", b""):
+            assert ours.compress(data) == reference.compress(data)
+        assert ours.flush() == reference.flush()
+
     def test_basic_streaming(self):
         """Basic streaming compression."""
         compressor = lzma_mt.LZMACompressor()
