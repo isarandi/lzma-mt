@@ -205,4 +205,5 @@ print(f"Auto threads: {time.time() - t0:.2f}s")
 
 ## License
 
-MIT
+The project uses the [MIT License](LICENSE). The stream helpers and tests
+adapted from CPython are covered by the [Python license](LICENSE-PSF).
