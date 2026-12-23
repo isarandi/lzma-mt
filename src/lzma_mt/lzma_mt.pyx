@@ -5,6 +5,7 @@ from cpython.mem cimport PyMem_RawMalloc, PyMem_RawFree
 from cpython.bytes cimport PyBytes_FromStringAndSize, PyBytes_AS_STRING
 from libc.string cimport memset, memcpy
 from libc.stdint cimport uint8_t, uint32_t, uint64_t, UINT64_MAX, SIZE_MAX
+import os
 import sys
 import lzma as _lzma  # stdlib lzma for fallback
 cdef Py_ssize_t PY_SSIZE_T_MAX = sys.maxsize
@@ -40,14 +41,11 @@ _XZ_MAGIC = b"\xfd7zXZ\x00"
 # CVE-2025-31115 Version Check
 # =============================================================================
 
-cdef bint _is_mt_decoder_safe() noexcept nogil:
-    """Check if MT decoder is safe (xz >= 5.8.1 or < 5.3.3alpha)."""
-    cdef uint32_t version = lzma.lzma_version_number()
-    if version >= LZMA_VERSION_MT_SAFE:
+cpdef bint _mt_decoder_allowed(uint32_t version):
+    if not (LZMA_VERSION_VULNERABLE_START <= version < LZMA_VERSION_MT_SAFE):
         return True
-    if version < LZMA_VERSION_VULNERABLE_START:
-        return True
-    return False
+    # Distribution backports can leave liblzma's upstream version unchanged.
+    return os.environ.get("LZMA_MT_ASSUME_CVE_2025_31115_FIXED") == "1"
 
 
 def get_xz_version():
@@ -56,8 +54,12 @@ def get_xz_version():
 
 
 def is_mt_decoder_safe():
-    """Check if multi-threaded decoder is safe from CVE-2025-31115."""
-    return _is_mt_decoder_safe()
+    """Return whether the CVE-2025-31115 check allows multi-threaded decoding.
+
+    Setting LZMA_MT_ASSUME_CVE_2025_31115_FIXED=1 asserts that the linked
+    liblzma has a verified backport. The check cannot verify that assertion.
+    """
+    return _mt_decoder_allowed(lzma.lzma_version_number())
 
 
 # =============================================================================
@@ -810,9 +812,8 @@ cdef class LZMADecompressor:
         else:
             mem_stop = UINT64_MAX
 
-        # CVE-2025-31115: the MT decoder in xz 5.3.3alpha-5.8.0 has a
-        # use-after-free bug, so use the single-threaded decoder there
-        if threads != 1 and not _is_mt_decoder_safe():
+        # Apply the same CVE-2025-31115 policy to FORMAT_XZ and FORMAT_AUTO.
+        if threads != 1 and not _mt_decoder_allowed(lzma.lzma_version_number()):
             threads = 1
 
         # Allocate cross-platform lock (works on Windows, Linux, macOS)

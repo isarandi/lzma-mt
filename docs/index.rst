@@ -74,10 +74,13 @@ File operations
 Security Note
 -------------
 
-The multi-threaded decoder in xz-utils 5.3.3alpha-5.8.0 has CVE-2025-31115
-(use-after-free). This module checks the version at runtime and raises
-``RuntimeError`` if vulnerable. Use :func:`~lzma_mt.is_mt_decoder_safe` to check,
-or pass ``threads=1`` to use single-threaded mode.
+For xz-utils 5.3.3alpha through 5.8.0, the module defaults to single-threaded
+decoding because of CVE-2025-31115. If you have verified that the linked
+liblzma includes a backported fix, set ``LZMA_MT_ASSUME_CVE_2025_31115_FIXED=1``
+before constructing a decoder to allow multi-threaded decoding.
+:func:`~lzma_mt.is_mt_decoder_safe` includes this override. The module cannot
+verify a backport. Leave the variable unset if you are unsure.
+The default ``threads=1`` always selects single-threaded decoding.
 
 API Reference
 -------------

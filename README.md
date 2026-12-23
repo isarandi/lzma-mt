@@ -104,23 +104,34 @@ Multi-threading is only used for XZ format (`FORMAT_XZ`). Other formats fall bac
 
 ### CVE-2025-31115
 
-xz-utils versions 5.3.3alpha through 5.8.0 have a use-after-free vulnerability in the multi-threaded decoder (`lzma_stream_decoder_mt`). This module:
-
-- Checks the xz-utils version at runtime
-- Silently falls back to the single-threaded decoder on vulnerable versions — the same code path the stdlib uses, which is unaffected by the CVE
-- Uses the multi-threaded decoder only on xz-utils >= 5.8.1
-- With `threads=1` (the default), always uses the single-threaded decoder, on all versions
+Upstream xz-utils 5.3.3alpha through 5.8.0 have a use-after-free bug in
+the multi-threaded decoder. For these versions, the library defaults to
+single-threaded decoding even when multiple threads are requested.
+Compression is unaffected. The default `threads=1` always stays single-threaded.
 
 The official wheels bundle xz-utils 5.8.1.
 
-Check your system:
+Check whether the library allows multi-threaded decoding on your system.
 
 ```python
 import lzma_mt
 
 print(lzma_mt.get_xz_version())      # e.g., "5.8.1"
-print(lzma_mt.is_mt_decoder_safe())  # True if safe for MT decoding
+print(lzma_mt.is_mt_decoder_safe())  # Includes the backport override below
 ```
+
+Some distributions backport the fix without changing the upstream version
+reported by liblzma. **Only if you have verified that the linked liblzma
+includes the fix**, you can opt in for a single process.
+
+```bash
+LZMA_MT_ASSUME_CVE_2025_31115_FIXED=1 python my_script.py
+```
+
+Only the exact value `1` enables the override. Each new decoder reads the
+setting when constructed. The override also makes `is_mt_decoder_safe()`
+return `True` based on your assertion. It cannot verify the patch. Leave
+the variable unset if you are unsure.
 
 ### Memory limits
 
@@ -181,7 +192,7 @@ print(f"Auto threads: {time.time() - t0:.2f}s")
 - `open(filename, mode="rb", *, format=None, check=-1, preset=None, filters=None, encoding=None, errors=None, newline=None, threads=1)` - Open an LZMA file
 - `is_check_supported(check)` - Check if integrity check type is supported
 - `get_xz_version()` - Return xz-utils version string
-- `is_mt_decoder_safe()` - Check if MT decoder is safe from CVE-2025-31115
+- `is_mt_decoder_safe()` - Check whether the version or explicit backport override allows MT decoding
 
 ### Classes
 

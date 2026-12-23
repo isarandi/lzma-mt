@@ -6,8 +6,9 @@ A drop-in replacement for Python's lzma module with multi-threading support.
 Security note: The multi-threaded decoder in xz-utils 5.3.3alpha-5.8.0 has
 CVE-2025-31115 (use-after-free). This module checks the version at runtime
 and falls back to the single-threaded decoder (the one the stdlib uses) on
-vulnerable versions. Use is_mt_decoder_safe() to check whether
-multi-threaded decoding is actually in effect.
+affected versions by default. For a verified backport, set
+LZMA_MT_ASSUME_CVE_2025_31115_FIXED=1. The is_mt_decoder_safe() check
+includes this override.
 """
 
 import builtins

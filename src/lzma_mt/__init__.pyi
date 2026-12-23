@@ -205,5 +205,5 @@ def get_xz_version() -> str:
     ...
 
 def is_mt_decoder_safe() -> bool:
-    """Return True if multi-threaded decoding is safe (not affected by CVE-2025-31115)."""
+    """Return whether the version check or explicit backport override allows MT decoding."""
     ...
