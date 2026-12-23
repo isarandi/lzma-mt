@@ -792,6 +792,37 @@ class TestNeedsInput:
 
 
 class TestParameterValidation:
+    @pytest.mark.parametrize("threads, error", [(1.5, TypeError), (-1, ValueError)])
+    @pytest.mark.parametrize("operation, kwargs", [
+        (lzma_mt.compress, dict(data=b"a", preset=0)),
+        (lzma_mt.LZMACompressor, dict(preset=0)),
+        (lzma_mt.decompress, dict(data=b"")),
+        (lzma_mt.LZMADecompressor, {}),
+    ])
+    def test_fallback_validates_threads(self, threads, error, operation, kwargs):
+        with pytest.raises(error):
+            operation(threads=threads, format=lzma.FORMAT_ALONE, **kwargs)
+
+    @pytest.mark.parametrize("operation, kwargs", [
+        (lzma_mt.compress, dict(data=b"a", preset=0, check=0.5)),
+        (lzma_mt.LZMACompressor, dict(preset=0, format=1.0)),
+        (lzma_mt.LZMACompressor, dict(preset=0, threads=1.5)),
+        (lzma_mt.LZMADecompressor, dict(memlimit=1.5)),
+        (lzma_mt.LZMADecompressor, dict(format=0.0)),
+        (lzma_mt.LZMADecompressor, dict(threads=1.5)),
+    ])
+    def test_fractional_options_rejected(self, operation, kwargs):
+        with pytest.raises(TypeError):
+            operation(**kwargs)
+
+    def test_index_protocol(self):
+        class Zero:
+            def __index__(self):
+                return 0
+
+        encoded = lzma_mt.compress(b"ok", preset=Zero(), check=Zero())
+        assert lzma_mt.decompress(encoded, format=Zero()) == b"ok"
+
     def test_negative_threads_compress(self):
         """Negative threads should raise ValueError."""
         with pytest.raises((ValueError, OverflowError)):

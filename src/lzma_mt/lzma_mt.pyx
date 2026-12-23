@@ -7,6 +7,7 @@ from libc.string cimport memset, memcpy
 from libc.stdint cimport uint8_t, uint32_t, uint64_t, UINT64_MAX, SIZE_MAX
 import os
 import sys
+from operator import index
 import lzma as _lzma  # stdlib lzma for fallback
 cdef Py_ssize_t PY_SSIZE_T_MAX = sys.maxsize
 
@@ -91,6 +92,29 @@ cdef inline void _setup_allocator(lzma.lzma_allocator *alloc) noexcept nogil:
 # =============================================================================
 # Helper functions
 # =============================================================================
+
+cdef inline uint32_t _parse_threads(object threads) except? -1:
+    threads = index(threads)
+    if threads < 0:
+        raise ValueError(f"threads must be non-negative, got {threads}")
+    return threads
+
+
+cdef inline uint32_t _parse_preset(object preset) except? -1:
+    if preset is None:
+        return PRESET_DEFAULT
+    preset = index(preset)
+    if preset < 0:
+        raise ValueError("Cannot convert negative int")
+    return preset
+
+
+cdef inline lzma.lzma_check _parse_check(object check) except *:
+    cdef int value = index(check)
+    if value == -1:
+        return CHECK_CRC64
+    return <lzma.lzma_check>value
+
 
 cdef inline object _byte_buffer(object data):
     """Expose contiguous buffers as unsigned bytes without copying."""
@@ -408,24 +432,15 @@ def compress(data, format=FORMAT_XZ, check=-1, preset=None, filters=None, *, thr
     Returns:
         Compressed data as bytes.
     """
+    cdef uint32_t c_threads = _parse_threads(threads)
+    format = index(format)
     # Fall back to stdlib for non-XZ formats or custom filters
     if format != FORMAT_XZ or filters is not None:
         return _lzma.compress(data, format=format, check=check,
                               preset=preset, filters=filters)
 
-    # Handle defaults
-    if preset is None:
-        preset = PRESET_DEFAULT
-    if check == -1:
-        check = CHECK_CRC64
-
-    # Parameter validation
-    if not isinstance(preset, int):
-        raise TypeError("an integer is required")
-    if threads < 0:
-        raise ValueError(f"threads must be non-negative, got {threads}")
-
-    cdef uint32_t c_preset = <uint32_t>preset
+    cdef uint32_t c_preset = _parse_preset(preset)
+    cdef lzma.lzma_check c_check = _parse_check(check)
     cdef:
         lzma.lzma_stream strm
         lzma.lzma_allocator alloc
@@ -443,11 +458,11 @@ def compress(data, format=FORMAT_XZ, check=-1, preset=None, filters=None, *, thr
     _setup_allocator(&alloc)
     strm.allocator = &alloc
 
-    if threads == 1:
+    if c_threads == 1:
         # Single-threaded: same encoder as the stdlib (byte-identical output)
-        ret = lzma.lzma_easy_encoder(&strm, c_preset, <lzma.lzma_check>check)
+        ret = lzma.lzma_easy_encoder(&strm, c_preset, c_check)
     else:
-        _setup_encoder_mt(&mt_options, c_preset, <lzma.lzma_check>check, <uint32_t>threads)
+        _setup_encoder_mt(&mt_options, c_preset, c_check, c_threads)
         ret = lzma.lzma_stream_encoder_mt(&strm, &mt_options)
     if ret != lzma.LZMA_OK:
         lzma.lzma_end(&strm)  # Clean up any partial allocations
@@ -499,16 +514,12 @@ def decompress(data, format=FORMAT_AUTO, memlimit=None, filters=None, *, threads
     Returns:
         Decompressed data as bytes.
     """
+    threads = _parse_threads(threads)
+    format = index(format)
     # The stdlib handles formats that liblzma's XZ/auto decoders don't
     # cover, as well as custom filter chains
     if format == FORMAT_RAW or format == FORMAT_ALONE or filters is not None:
         return _lzma.decompress(data, format=format, memlimit=memlimit, filters=filters)
-
-    if format != FORMAT_AUTO and format != FORMAT_XZ:
-        raise ValueError(f"Invalid container format: {format}")
-
-    if threads < 0:
-        raise ValueError(f"threads must be non-negative, got {threads}")
 
     # Handle concatenated streams like the stdlib: decompress each stream
     # separately and ignore trailing junk after a complete stream
@@ -571,25 +582,16 @@ cdef class LZMACompressor:
         self.flushed = False
         self.lock = NULL
 
+        cdef uint32_t c_threads = _parse_threads(threads)
+        format = index(format)
         # Fall back to stdlib for non-XZ formats or custom filters
         if format != FORMAT_XZ or filters is not None:
             self._fallback = _lzma.LZMACompressor(
                 format=format, check=check, preset=preset, filters=filters)
             return
 
-        # Handle defaults
-        if preset is None:
-            preset = PRESET_DEFAULT
-        if check == -1:
-            check = CHECK_CRC64
-
-        # Parameter validation
-        if not isinstance(preset, int):
-            raise TypeError("an integer is required")
-        cdef uint32_t c_preset = <uint32_t>preset
-        cdef lzma.lzma_check c_check = <lzma.lzma_check>check
-        if threads < 0:
-            raise ValueError(f"threads must be non-negative, got {threads}")
+        cdef uint32_t c_preset = _parse_preset(preset)
+        cdef lzma.lzma_check c_check = _parse_check(check)
 
         _init_stream(&self.strm)
 
@@ -602,11 +604,11 @@ cdef class LZMACompressor:
         _setup_allocator(&self.alloc)
         self.strm.allocator = &self.alloc
 
-        if threads == 1:
+        if c_threads == 1:
             # Single-threaded: same encoder as the stdlib (byte-identical output)
             ret = lzma.lzma_easy_encoder(&self.strm, c_preset, c_check)
         else:
-            _setup_encoder_mt(&mt_options, c_preset, c_check, <uint32_t>threads)
+            _setup_encoder_mt(&mt_options, c_preset, c_check, c_threads)
             ret = lzma.lzma_stream_encoder_mt(&self.strm, &mt_options)
         if ret != lzma.LZMA_OK:
             lzma.lzma_end(&self.strm)  # Clean up any partial allocations
@@ -792,10 +794,11 @@ cdef class LZMADecompressor:
         self._check = CHECK_UNKNOWN
         self._unused_data = b""
         self._input_buffer = b""
-        self._memlimit = memlimit
         self._pending_init = False
         self.lock = NULL
 
+        cdef uint32_t c_threads = _parse_threads(threads)
+        format = index(format)
         # The stdlib handles formats that liblzma's XZ/auto decoders don't
         # cover, as well as custom filter chains
         if format == FORMAT_RAW or format == FORMAT_ALONE or filters is not None:
@@ -806,18 +809,18 @@ cdef class LZMADecompressor:
         if format != FORMAT_AUTO and format != FORMAT_XZ:
             raise ValueError(f"Invalid container format: {format}")
 
-        # Parameter validation
-        if threads < 0:
-            raise ValueError(f"threads must be non-negative, got {threads}")
-
         if memlimit is not None:
-            mem_stop = <uint64_t>memlimit
+            memlimit = index(memlimit)
+            if memlimit < 0:
+                raise ValueError("Cannot convert negative int")
+            mem_stop = memlimit
         else:
             mem_stop = UINT64_MAX
+        self._memlimit = memlimit
 
         # Apply the same CVE-2025-31115 policy to FORMAT_XZ and FORMAT_AUTO.
-        if threads != 1 and not _mt_decoder_allowed(lzma.lzma_version_number()):
-            threads = 1
+        if c_threads != 1 and not _mt_decoder_allowed(lzma.lzma_version_number()):
+            c_threads = 1
 
         # Allocate cross-platform lock (works on Windows, Linux, macOS)
         self.lock = lzma.PyThread_allocate_lock()
@@ -825,18 +828,18 @@ cdef class LZMADecompressor:
             raise MemoryError("Failed to allocate lock")
 
         try:
-            if threads == 1:
+            if c_threads == 1:
                 # Same decoder as the stdlib; under FORMAT_AUTO it also
                 # handles FORMAT_ALONE data
                 self._init_st_decoder(format, mem_stop)
             elif format == FORMAT_XZ:
-                self._init_mt_decoder(<uint32_t>threads, mem_stop)
+                self._init_mt_decoder(c_threads, mem_stop)
             else:
                 # FORMAT_AUTO with multi-threading: the MT decoder only
                 # supports XZ, so wait for the first input bytes to
                 # identify the container format (see decompress())
                 self._pending_init = True
-                self._pending_threads = <uint32_t>threads
+                self._pending_threads = c_threads
                 self._pending_memstop = mem_stop
         except:
             lzma.PyThread_free_lock(self.lock)
