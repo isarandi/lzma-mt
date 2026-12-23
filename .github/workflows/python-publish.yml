@@ -77,7 +77,9 @@ jobs:
             make -j2
             make install
           CIBW_ENVIRONMENT_LINUX: LZMA_MT_STATIC_PREFIX=/tmp/lzma-mt-xz
-          CIBW_ENVIRONMENT_MACOS: LZMA_MT_STATIC_PREFIX=/tmp/lzma-mt-xz
+          # Match the Intel liblzma archive. cibuildwheel raises this floor
+          # for arm64 and Python versions that require newer macOS releases.
+          CIBW_ENVIRONMENT_MACOS: LZMA_MT_STATIC_PREFIX=/tmp/lzma-mt-xz MACOSX_DEPLOYMENT_TARGET=10.13
           CIBW_ENVIRONMENT_WINDOWS: LZMA_MT_STATIC_PREFIX=C:/lzma-mt-xz
           CIBW_TEST_COMMAND: >-
             python -c "import lzma_mt as m; assert m.get_xz_version() == '${{ env.XZ_VERSION }}', m.get_xz_version()"
