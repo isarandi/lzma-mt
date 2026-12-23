@@ -3,6 +3,7 @@
 cimport cython
 from cpython.mem cimport PyMem_RawMalloc, PyMem_RawFree
 from cpython.bytes cimport PyBytes_FromStringAndSize, PyBytes_AS_STRING
+from cpython.bytearray cimport PyByteArray_AS_STRING
 from libc.string cimport memset, memcpy
 from libc.stdint cimport uint8_t, uint32_t, uint64_t, UINT64_MAX, SIZE_MAX
 import os
@@ -763,7 +764,8 @@ cdef class LZMADecompressor:
         bint _errored  # Track if decompression has encountered an error
         int _check     # Integrity check type, CHECK_UNKNOWN until known
         bytes _unused_data
-        bytes _input_buffer  # Buffered input not yet consumed by liblzma
+        object _input_buffer  # Exact bytes or a private bytearray for appends
+        Py_ssize_t _input_pos
         object _fallback  # stdlib LZMADecompressor for non-MT cases
         object _memlimit  # memlimit as passed by the caller
         # Deferred MT decoder setup for FORMAT_AUTO: the first input bytes
@@ -794,6 +796,7 @@ cdef class LZMADecompressor:
         self._check = CHECK_UNKNOWN
         self._unused_data = b""
         self._input_buffer = b""
+        self._input_pos = 0
         self._pending_init = False
         self.lock = NULL
 
@@ -955,14 +958,13 @@ cdef class LZMADecompressor:
 
         cdef:
             _BlocksOutputBuffer buf
-            const unsigned char[::1] input_view
             const uint8_t *input_data
             size_t input_len
-            size_t remaining_start
+            Py_ssize_t start
             lzma.lzma_ret ret
             uint8_t *next_out
             Py_ssize_t avail_out
-            bytes combined_input
+            object combined_input
             bint is_xz
 
         # Buffered input must be an exact bytes object, including when the
@@ -986,12 +988,16 @@ cdef class LZMADecompressor:
             if self._errored:
                 raise LZMAError("Decompressor is in an error state")
 
-            # Combine buffered input with new data
-            if self._input_buffer:
-                combined_input = self._input_buffer + data
-                self._input_buffer = b""
-            else:
+            # Keep the original bytes while draining. Switch to a growable
+            # buffer only when the caller appends before we finish draining.
+            start = self._input_pos
+            combined_input = self._input_buffer
+            if not combined_input:
                 combined_input = data
+            elif data:
+                if type(combined_input) is bytes:
+                    combined_input = bytearray(combined_input)
+                combined_input.extend(data)
 
             # Deferred decoder choice for multi-threaded FORMAT_AUTO
             if self._pending_init:
@@ -1004,7 +1010,6 @@ cdef class LZMADecompressor:
                     is_xz = False
                 else:
                     is_xz = combined_input.startswith(_XZ_MAGIC)
-                self._pending_init = False
                 if is_xz:
                     self._init_mt_decoder(self._pending_threads, self._pending_memstop)
                 else:
@@ -1012,18 +1017,25 @@ cdef class LZMADecompressor:
                     # apply, so delegate to the stdlib decompressor
                     self._fallback = _lzma.LZMADecompressor(
                         format=FORMAT_AUTO, memlimit=self._memlimit)
+                self._pending_init = False
+                if self._fallback is not None:
+                    self._input_buffer = b""
                     return self._fallback.decompress(combined_input, max_length)
 
-            input_len = <size_t>len(combined_input)
-
-            input_view = combined_input
-            # Avoid UB: don't take the address of an empty buffer. Empty
-            # input still pumps lzma_code() once, so that output buffered
-            # inside liblzma from earlier calls can be retrieved.
-            input_data = &input_view[0] if input_len > 0 else NULL
+            # The local reference pins the storage and the lock prevents
+            # mutation of our private bytearray while liblzma runs without the GIL.
+            input_len = <size_t>(len(combined_input) - start)
+            if not input_len:
+                input_data = NULL
+            elif type(combined_input) is bytes:
+                input_data = <const uint8_t *>PyBytes_AS_STRING(combined_input) + start
+            else:
+                input_data = <const uint8_t *>PyByteArray_AS_STRING(combined_input) + start
 
             buf = _BlocksOutputBuffer()
             avail_out = buf.init_and_grow(max_length, &next_out)
+            self._input_buffer = b""
+            self._input_pos = 0
             self.strm.next_out = next_out
             self.strm.avail_out = <size_t>avail_out
             self.strm.next_in = input_data
@@ -1049,8 +1061,8 @@ cdef class LZMADecompressor:
                     self._eof = True
                     self._needs_input = False
                     if self.strm.avail_in > 0:
-                        remaining_start = input_len - self.strm.avail_in
-                        self._unused_data = combined_input[remaining_start:]
+                        start = len(combined_input) - <Py_ssize_t>self.strm.avail_in
+                        self._unused_data = bytes(combined_input[start:])
                     break
                 elif ret == lzma.LZMA_OK:
                     if self.strm.avail_out == 0:
@@ -1059,8 +1071,14 @@ cdef class LZMADecompressor:
                         if avail_out == 0:
                             # max_length reached; buffer unconsumed input
                             if self.strm.avail_in > 0:
-                                remaining_start = input_len - self.strm.avail_in
-                                self._input_buffer = combined_input[remaining_start:]
+                                start = len(combined_input) - <Py_ssize_t>self.strm.avail_in
+                                # Compact only after consuming at least half.
+                                # Total copying is linear even with tiny reads.
+                                if start >= <Py_ssize_t>self.strm.avail_in:
+                                    self._input_buffer = combined_input[start:]
+                                else:
+                                    self._input_buffer = combined_input
+                                    self._input_pos = start
                             self._needs_input = False
                             break
                         self.strm.next_out = next_out

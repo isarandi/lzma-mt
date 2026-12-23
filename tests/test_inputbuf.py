@@ -5,7 +5,9 @@ buffer is reused, extended, or has data moved within it.
 """
 
 
+import random
 import sys
+import tracemalloc
 
 import pytest
 
@@ -25,6 +27,38 @@ class TestDecompressorInputBuffer:
 
     Adapted from CPython Lib/test/test_lzma.py::CompressorDecompressorTestCase
     """
+
+    @pytest.mark.skipif(tracemalloc.is_tracing(), reason="Requires isolated allocation tracing")
+    def test_small_reads_do_not_copy_the_remaining_input(self):
+        data = random.Random(42).randbytes(128 * 1024)
+        encoded = lzma_mt.compress(data, preset=0)
+        decoder = lzma_mt.LZMADecompressor()
+        start = decoder.decompress(encoded, 100)
+        # Start after liblzma initialization. A single copy of the remaining
+        # compressed input would already exceed this budget.
+        tracemalloc.start()
+        try:
+            chunks = [decoder.decompress(b"", 100) for _ in range(4)]
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert peak < len(encoded) // 2
+        assert start + b"".join(chunks) + decoder.decompress(b"") == data
+
+    @pytest.mark.parametrize("threads", [1, 2])
+    def test_append_while_draining_and_preserve_tail(self, threads):
+        data = random.Random(43).randbytes(8192)
+        encoded = lzma_mt.compress(data, preset=0) + b"tail"
+        decoder = lzma_mt.LZMADecompressor(threads=threads)
+        out = bytearray(decoder.decompress(encoded[:4096], 3072))
+        for pos in range(4096, len(encoded), 127):
+            chunk = bytearray(encoded[pos:pos + 127])
+            out.extend(decoder.decompress(chunk, 17))
+            chunk[:] = bytes(len(chunk))
+        out.extend(decoder.decompress(b""))
+        assert out == data
+        assert decoder.eof and decoder.unused_data == b"tail"
+        assert type(decoder.unused_data) is bytes
 
     @pytest.mark.parametrize("threads", [1, 2])
     def test_zero_limit_parses_header(self, threads):
