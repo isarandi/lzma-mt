@@ -510,10 +510,6 @@ def decompress(data, format=FORMAT_AUTO, memlimit=None, filters=None, *, threads
     if threads < 0:
         raise ValueError(f"threads must be non-negative, got {threads}")
 
-    # Match stdlib: accept any bytes-like object, reject the rest
-    if not isinstance(data, bytes):
-        data = bytes(memoryview(data))
-
     # Handle concatenated streams like the stdlib: decompress each stream
     # separately and ignore trailing junk after a complete stream
     results = []
@@ -966,9 +962,13 @@ cdef class LZMADecompressor:
             bytes combined_input
             bint is_xz
 
-        # Match stdlib: accept any bytes-like object, reject the rest
-        if not isinstance(data, bytes):
-            data = bytes(memoryview(data))
+        # Buffered input must be an exact bytes object, including when the
+        # caller supplies a bytes subclass. Match the stdlib's contiguous view.
+        if type(data) is not bytes:
+            with memoryview(data) as view:
+                if not view.c_contiguous:
+                    raise BufferError("Underlying buffer is not C-contiguous")
+                data = view.tobytes()
 
         # Release GIL before acquiring lock to prevent deadlock
         with nogil:

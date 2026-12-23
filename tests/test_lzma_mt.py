@@ -144,6 +144,24 @@ class TestThreading:
 # =============================================================================
 
 class TestInputTypes:
+    @pytest.mark.parametrize("streaming", [False, True])
+    def test_decompress_bytes_subclass(self, streaming):
+        class Encoded(bytes):
+            pass
+
+        data = Encoded(lzma.compress(b"payload", preset=0))
+        decoder = lzma_mt.LZMADecompressor() if streaming else lzma_mt
+        assert decoder.decompress(data) == b"payload"
+
+    @pytest.mark.parametrize("streaming", [False, True])
+    def test_decompress_noncontiguous(self, streaming):
+        encoded = lzma.compress(b"payload", preset=0)
+        interleaved = bytearray(2 * len(encoded))
+        interleaved[::2] = encoded
+        decoder = lzma_mt.LZMADecompressor() if streaming else lzma_mt
+        with pytest.raises(BufferError):
+            decoder.decompress(memoryview(interleaved)[::2])
+
     @pytest.mark.parametrize("data", [
         array.array("I", [1, 2]),
         memoryview(b"abcd").cast("B", (2, 2)),
