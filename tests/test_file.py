@@ -119,6 +119,14 @@ class TestModes:
         assert reader.closed
         reader.close()  # Safe to call again after the failed open.
 
+    @pytest.mark.skipif(not hasattr(lzma.LZMAFile, "name"), reason="Requires Python 3.13+")
+    def test_file_name_and_mode(self, tmp_path):
+        path = tmp_path / "data.xz"
+        for mode in ("wb", "rb"):
+            with lzma_mt.open(path, mode, preset=0 if mode == "wb" else None) as f:
+                assert f.name == str(path)
+                assert f.mode == mode
+
     def test_append_creates_multistream(self, tmp_path):
         path = tmp_path / "file.xz"
         with lzma_mt.LZMAFile(path, "w") as f:

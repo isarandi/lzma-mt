@@ -341,6 +341,17 @@ class LZMAFile(BaseStream):
         """True if this file is closed."""
         return self._mode == _MODE_CLOSED
 
+    @property
+    def name(self):
+        """Name of the underlying file."""
+        self._check_not_closed()
+        return self._fp.name
+
+    @property
+    def mode(self):
+        """Binary mode used by this stream."""
+        return "wb" if self._mode == _MODE_WRITE else "rb"
+
     def fileno(self):
         """Return the file descriptor for the underlying file."""
         self._check_not_closed()
