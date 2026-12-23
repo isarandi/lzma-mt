@@ -23,9 +23,9 @@ jobs:
           fetch-depth: 0
 
       - name: Build wheels
-        uses: pypa/cibuildwheel@v2.22
+        uses: pypa/cibuildwheel@v4.3.5
         env:
-          CIBW_BUILD: cp39-* cp310-* cp311-* cp312-* cp313-* cp314-*
+          CIBW_BUILD: cp39-* cp310-* cp311-* cp312-* cp313-* cp314-* cp315-*
           # Build xz from source on Linux (manylinux has old xz without MT decoder API)
           CIBW_BEFORE_ALL_LINUX: |
             XZ_VERSION=5.8.1
