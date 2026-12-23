@@ -26,6 +26,19 @@ class TestDecompressorInputBuffer:
     Adapted from CPython Lib/test/test_lzma.py::CompressorDecompressorTestCase
     """
 
+    @pytest.mark.parametrize("threads", [1, 2])
+    def test_zero_limit_parses_header(self, threads):
+        decoder = lzma_mt.LZMADecompressor(threads=threads)
+        assert decoder.decompress(COMPRESSED_XZ, 0) == b""
+        assert decoder.check == lzma_mt.CHECK_CRC64
+        assert not decoder.needs_input
+        assert decoder.decompress(b"") == INPUT
+
+    def test_zero_limit_rejects_bad_xz_header(self):
+        decoder = lzma_mt.LZMADecompressor(format=lzma_mt.FORMAT_XZ)
+        with pytest.raises(lzma_mt.LZMAError):
+            decoder.decompress(b"invalid header", 0)
+
     @pytest.mark.parametrize("limit, error", [(None, TypeError), (sys.maxsize + 1, OverflowError)])
     def test_invalid_length_preserves_buffer(self, limit, error):
         decoder = lzma_mt.LZMADecompressor()

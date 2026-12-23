@@ -275,7 +275,7 @@ cdef class _BlocksOutputBuffer:
         # Get block size
         block_size = BUFFER_BLOCK_SIZE[0]
         if 0 <= max_length < block_size:
-            block_size = max_length if max_length > 0 else 1
+            block_size = max_length
 
         # Create first block (uninitialized bytes object)
         b = PyBytes_FromStringAndSize(NULL, block_size)
@@ -999,7 +999,7 @@ cdef class LZMADecompressor:
                     if _XZ_MAGIC.startswith(combined_input):
                         # Not enough bytes yet to identify the format
                         self._input_buffer = combined_input
-                        self._needs_input = True
+                        self._needs_input = max_length != 0
                         return b""
                     is_xz = False
                 else:
@@ -1015,13 +1015,6 @@ cdef class LZMADecompressor:
                     return self._fallback.decompress(combined_input, max_length)
 
             input_len = <size_t>len(combined_input)
-
-            # Handle max_length=0: buffer input without producing output
-            if max_length == 0:
-                if input_len > 0:
-                    self._input_buffer = combined_input
-                    self._needs_input = False  # We have buffered data
-                return b""
 
             input_view = combined_input
             # Avoid UB: don't take the address of an empty buffer. Empty
@@ -1043,7 +1036,10 @@ cdef class LZMADecompressor:
                 if ret == lzma.LZMA_NO_CHECK or ret == lzma.LZMA_GET_CHECK:
                     # Stream header parsed; record the integrity check type
                     self._check = <int>lzma.lzma_get_check(&self.strm)
-                elif ret == lzma.LZMA_BUF_ERROR and self.strm.avail_in == 0 \
+                    # A zero output limit still permits header parsing. Apply
+                    # the normal output limit before consuming any more input.
+                    ret = lzma.LZMA_OK
+                if ret == lzma.LZMA_BUF_ERROR and self.strm.avail_in == 0 \
                         and self.strm.avail_out > 0:
                     # No progress was possible because the input ran out;
                     # that is not an error (matches CPython)
