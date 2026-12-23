@@ -168,7 +168,7 @@ class TestStreamingCompression:
         """After EOF, decompress should raise."""
         lzd = lzma_mt.LZMADecompressor()
         lzd.decompress(COMPRESSED_XZ)
-        with pytest.raises(ValueError):
+        with pytest.raises(EOFError):
             lzd.decompress(b"nyan")
 
     def test_decompressor_memlimit(self):

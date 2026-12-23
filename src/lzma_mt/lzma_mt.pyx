@@ -982,7 +982,7 @@ cdef class LZMADecompressor:
             if self._fallback is not None:
                 return self._fallback.decompress(data, max_length)
             if self._eof:
-                raise ValueError("Decompressor has reached end of stream")
+                raise EOFError("Already at end of stream")
             if self._errored:
                 raise LZMAError("Decompressor is in an error state")
 

@@ -343,13 +343,13 @@ class TestLZMADecompressor:
         assert decompressor.eof
 
     def test_decompress_after_eof_raises(self):
-        """Decompress after EOF should raise ValueError."""
-        compressed = lzma_mt.compress(b"Hello")
+        """Decompress after EOF should raise EOFError like the stdlib."""
+        compressed = lzma.compress(b"Hello", preset=0)
         decompressor = lzma_mt.LZMADecompressor()
         decompressor.decompress(compressed)
         assert decompressor.eof
 
-        with pytest.raises(ValueError):
+        with pytest.raises(EOFError):
             decompressor.decompress(b"more data")
 
     def test_max_length(self):
