@@ -107,6 +107,17 @@ class TestRoundtrip:
 
 
 class TestModes:
+    @pytest.mark.parametrize("mode, expected", [
+        ("rb", "rb"), ("wb", "wb"), ("ab", "wb"), ("xb", "wb"),
+    ])
+    def test_mode_survives_close(self, mode, expected):
+        with lzma_mt.open(io.BytesIO(), mode, preset=None if mode == "rb" else 0) as f:
+            assert f.mode == expected
+        assert f.closed
+        assert f.mode == expected
+        f.close()
+        assert f.mode == expected
+
     def test_failed_open_cleans_up_reader(self, monkeypatch):
         # Keep the partially constructed object alive to check cleanup directly.
         source = io.BytesIO()

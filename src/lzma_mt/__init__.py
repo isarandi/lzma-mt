@@ -179,7 +179,6 @@ class DecompressReader(io.RawIOBase):
 # LZMAFile with multi-threading support
 # =============================================================================
 
-_MODE_CLOSED = 0
 _MODE_READ = 1
 _MODE_WRITE = 3
 
@@ -249,7 +248,7 @@ class LZMAFile(BaseStream):
         """
         self._fp = None
         self._closefp = False
-        self._mode = _MODE_CLOSED
+        self._mode = None
         self._threads = threads
 
         if mode in ("r", "rb"):
@@ -315,10 +314,10 @@ class LZMAFile(BaseStream):
     def close(self):
         """Flush and close the file.
 
-        May be called more than once without error. Once the file is
-        closed, any other operation on it will raise a ValueError.
+        May be called more than once without error. The mode remains
+        available after closing.
         """
-        if self._mode == _MODE_CLOSED:
+        if self.closed:
             return
         try:
             if self._mode == _MODE_READ and self._buffer is not None:
@@ -334,12 +333,11 @@ class LZMAFile(BaseStream):
             finally:
                 self._fp = None
                 self._closefp = False
-                self._mode = _MODE_CLOSED
 
     @property
     def closed(self):
         """True if this file is closed."""
-        return self._mode == _MODE_CLOSED
+        return self._fp is None
 
     @property
     def name(self):
